@@ -14,6 +14,9 @@ return [
     |
     */
 
+    'sms_failure_rate'   => env('SMS_FAILURE_RATE', 0.1),
+    'email_failure_rate' => env('EMAIL_FAILURE_RATE', 0.1),
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

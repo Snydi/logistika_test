@@ -16,4 +16,9 @@ enum NotificationStatus: string
             default                        => false,
         };
     }
+
+    public function isProcessed(): bool
+    {
+        return $this !== self::Queued;
+    }
 }

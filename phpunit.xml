@@ -32,5 +32,7 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="SMS_FAILURE_RATE" value="0"/>
+        <env name="EMAIL_FAILURE_RATE" value="0"/>
     </php>
 </phpunit>

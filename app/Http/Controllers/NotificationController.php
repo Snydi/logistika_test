@@ -7,6 +7,7 @@ use App\Jobs\SendNotificationJob;
 use App\Models\Notification;
 use App\Models\NotificationBatch;
 use App\Services\IdempotencyService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -23,38 +24,55 @@ class NotificationController extends Controller
             return response()->json($cached);
         }
 
-        [$result, $notifications] = DB::transaction(function () use ($request) {
-            $batch = NotificationBatch::create([
-                'idempotency_key' => $request->idempotencyKey() ?? Str::uuid()->toString(),
-                'channel'         => $request->input('channel'),
-                'message'         => $request->input('message'),
-                'priority'        => $request->input('priority'),
-            ]);
+        try {
+            [$result, $notifications] = DB::transaction(function () use ($request) {
+                $batch = NotificationBatch::create([
+                    'idempotency_key' => $request->idempotencyKey() ?? Str::uuid()->toString(),
+                    'channel'         => $request->input('channel'),
+                    'message'         => $request->input('message'),
+                    'priority'        => $request->input('priority'),
+                ]);
 
-            $now = now();
-            $ids = array_map(fn () => Str::uuid()->toString(), $request->input('subscriber_ids'));
+                $now = now();
+                $ids = array_map(fn () => Str::uuid()->toString(), $request->input('subscriber_ids'));
 
-            $rows = array_map(fn (string $uuid, string $subscriberId) => [
-                'id'            => $uuid,
-                'batch_id'      => $batch->id,
-                'subscriber_id' => $subscriberId,
-                'status'        => 'queued',
-                'created_at'    => $now,
-                'updated_at'    => $now,
-            ], $ids, $request->input('subscriber_ids'));
+                $rows = array_map(fn (string $uuid, string $subscriberId) => [
+                    'id'            => $uuid,
+                    'batch_id'      => $batch->id,
+                    'subscriber_id' => $subscriberId,
+                    'status'        => 'queued',
+                    'created_at'    => $now,
+                    'updated_at'    => $now,
+                ], $ids, $request->input('subscriber_ids'));
 
-            Notification::insert($rows);
+                Notification::insert($rows);
 
+                $result = [
+                    'batch_id'     => $batch->id,
+                    'status'       => 'queued',
+                    'queued_count' => count($rows),
+                ];
+
+                $notifications = $batch->notifications()->with('batch')->get();
+
+                return [$result, $notifications];
+            });
+        } catch (UniqueConstraintViolationException) {
+            // Two concurrent requests with the same Idempotency-Key both missed Redis.
+            // The second one hits the DB unique constraint — return the existing batch.
+            $existing = NotificationBatch::where('idempotency_key', $key)->firstOrFail();
             $result = [
-                'batch_id'     => $batch->id,
+                'batch_id'     => $existing->id,
                 'status'       => 'queued',
-                'queued_count' => count($rows),
+                'queued_count' => $existing->notifications()->count(),
             ];
 
-            $notifications = $batch->notifications()->with('batch')->get();
+            if ($key) {
+                $this->idempotency->store($key, $result);
+            }
 
-            return [$result, $notifications];
-        });
+            return response()->json($result);
+        }
 
         foreach ($notifications as $notification) {
             SendNotificationJob::dispatchForNotification($notification);
