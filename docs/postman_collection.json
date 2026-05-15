@@ -1,0 +1,112 @@
+{
+  "info": {
+    "name": "Notification Service",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "API collection for the Notification Service microservice."
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8000/api/v1" },
+    { "key": "idempotency_key", "value": "replace-with-a-uuid-v4" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications",
+      "item": [
+        {
+          "name": "Bulk send — transactional (SMS)",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/notifications/bulk",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"sms\",\n  \"priority\": \"transactional\",\n  \"message\": \"Your verification code is 9283. Valid for 5 minutes.\",\n  \"subscriber_ids\": [\"user_001\", \"user_002\", \"user_003\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Bulk send — marketing (Email)",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/notifications/bulk",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"email\",\n  \"priority\": \"marketing\",\n  \"message\": \"Check out our summer sale — 30% off all orders this weekend!\",\n  \"subscriber_ids\": [\"user_010\", \"user_011\", \"user_012\", \"user_013\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Bulk send — duplicate (idempotency demo)",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/notifications/bulk",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"sms\",\n  \"priority\": \"transactional\",\n  \"message\": \"Your verification code is 9283. Valid for 5 minutes.\",\n  \"subscriber_ids\": [\"user_001\", \"user_002\", \"user_003\"]\n}"
+            },
+            "description": "Send the same Idempotency-Key as the first request. Should return HTTP 200 with the same batch_id and no new records created."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Subscribers",
+      "item": [
+        {
+          "name": "Get subscriber notifications",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/subscribers/user_001/notifications?per_page=10&page=1",
+              "host": ["{{base_url}}"],
+              "path": ["subscribers", "user_001", "notifications"],
+              "query": [
+                { "key": "per_page", "value": "10" },
+                { "key": "page", "value": "1" }
+              ]
+            },
+            "header": [{ "key": "Accept", "value": "application/json" }]
+          }
+        },
+        {
+          "name": "Get subscriber notifications — filter by status",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/subscribers/user_001/notifications?status=delivered",
+              "host": ["{{base_url}}"],
+              "path": ["subscribers", "user_001", "notifications"],
+              "query": [{ "key": "status", "value": "delivered" }]
+            },
+            "header": [{ "key": "Accept", "value": "application/json" }]
+          }
+        }
+      ]
+    }
+  ]
+}

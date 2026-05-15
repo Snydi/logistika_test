@@ -16,6 +16,28 @@ class NotificationController extends Controller
 {
     public function __construct(private readonly IdempotencyService $idempotency) {}
 
+    /**
+     * @OA\Post(
+     *     path="/notifications/bulk",
+     *     summary="Send bulk notifications",
+     *     description="Dispatches SMS or Email notifications to a list of subscribers. Supports idempotent requests via the Idempotency-Key header.",
+     *     tags={"Notifications"},
+     *     @OA\Parameter(
+     *         name="Idempotency-Key",
+     *         in="header",
+     *         required=false,
+     *         description="UUID to deduplicate requests. Same key within 24h returns the original response.",
+     *         @OA\Schema(type="string", format="uuid")
+     *     ),
+     *     @OA\RequestBody(
+     *         required=true,
+     *         @OA\JsonContent(ref="#/components/schemas/BulkNotificationRequest")
+     *     ),
+     *     @OA\Response(response=202, description="Accepted", @OA\JsonContent(ref="#/components/schemas/BulkNotificationResponse")),
+     *     @OA\Response(response=200, description="Duplicate request — returns original response", @OA\JsonContent(ref="#/components/schemas/BulkNotificationResponse")),
+     *     @OA\Response(response=422, description="Validation error")
+     * )
+     */
     public function bulk(BulkNotificationRequest $request): JsonResponse
     {
         $key = $request->idempotencyKey();
@@ -58,8 +80,6 @@ class NotificationController extends Controller
                 return [$result, $notifications];
             });
         } catch (UniqueConstraintViolationException) {
-            // Two concurrent requests with the same Idempotency-Key both missed Redis.
-            // The second one hits the DB unique constraint — return the existing batch.
             $existing = NotificationBatch::where('idempotency_key', $key)->firstOrFail();
             $result = [
                 'batch_id'     => $existing->id,
