@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\BulkNotificationRequest;
+use App\Jobs\SendNotificationJob;
 use App\Models\Notification;
 use App\Models\NotificationBatch;
 use App\Services\IdempotencyService;
@@ -22,7 +23,7 @@ class NotificationController extends Controller
             return response()->json($cached);
         }
 
-        $result = DB::transaction(function () use ($request) {
+        [$result, $notifications] = DB::transaction(function () use ($request) {
             $batch = NotificationBatch::create([
                 'idempotency_key' => $request->idempotencyKey() ?? Str::uuid()->toString(),
                 'channel'         => $request->input('channel'),
@@ -31,23 +32,33 @@ class NotificationController extends Controller
             ]);
 
             $now = now();
-            $rows = array_map(fn (string $id) => [
-                'id'            => Str::uuid()->toString(),
+            $ids = array_map(fn () => Str::uuid()->toString(), $request->input('subscriber_ids'));
+
+            $rows = array_map(fn (string $uuid, string $subscriberId) => [
+                'id'            => $uuid,
                 'batch_id'      => $batch->id,
-                'subscriber_id' => $id,
+                'subscriber_id' => $subscriberId,
                 'status'        => 'queued',
                 'created_at'    => $now,
                 'updated_at'    => $now,
-            ], $request->input('subscriber_ids'));
+            ], $ids, $request->input('subscriber_ids'));
 
             Notification::insert($rows);
 
-            return [
+            $result = [
                 'batch_id'     => $batch->id,
                 'status'       => 'queued',
                 'queued_count' => count($rows),
             ];
+
+            $notifications = $batch->notifications()->with('batch')->get();
+
+            return [$result, $notifications];
         });
+
+        foreach ($notifications as $notification) {
+            SendNotificationJob::dispatchForNotification($notification);
+        }
 
         if ($key) {
             $this->idempotency->store($key, $result);
